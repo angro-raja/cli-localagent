@@ -22,6 +22,7 @@
 
 - [What's New in V3.0](#-whats-new-in-v30)
 - [Screenshots](#-screenshots)
+- [Capability Examples](#-capability-examples)
 - [System Requirements (Hardware & Models)](#-system-requirements-hardware--models)
 - [Quick Install (One-Line PowerShell)](#-quick-install-one-line-powershell)
 - [Optional: Pull Local Ollama Models](#-optional-pull-local-ollama-models)
@@ -84,6 +85,58 @@ Inspect uncommitted changes with `/diff` and explore your codebase symbols via T
 Verify Ollama connectivity, installed local models, LiteLLM, Tree-Sitter, `prompt_toolkit`, Git status, and cloud API keys in one glance.
 
 <img src="docs/screenshots/doctor-and-models.png" alt="System Doctor and Available Models" width="100%">
+
+### Workspace Exploration (`/tree`), Regex Search (`/grep`) & Saved Sessions (`/sessions`)
+Browse your project structure, run fast regex searches across files, and resume named coding sessions — all styled in the cohesive **Crimson** palette.
+
+<img src="docs/screenshots/capabilities-tree-grep.png" alt="Workspace Tree, Grep and Saved Sessions" width="100%">
+
+---
+
+## 🎯 Capability Examples
+
+### 1. Autonomous Bugfix & Test Loop
+```text
+YOU » Fix the failing edge case in @localagent/config.py where "api" matches "capital", then run the tests.
+```
+What happens under the hood:
+1. `@localagent/config.py` is attached inline as read-only context.
+2. `AUTO ROUTE` switches from `qwen3.5:9b` → `qwen2.5-coder:14b`.
+3. Agent calls `read_file(start_line=265, end_line=280)` → `patch_file(...)` → `run_tests()`.
+4. Syntax is verified via `py_compile`, tests pass (`12/12`), changes are auto-committed to Git, and a Crimson Markdown summary card is rendered.
+
+### 2. Multi-File Refactoring with `SEARCH/REPLACE`
+```text
+YOU » /add localagent/tools.py
+YOU » /add localagent/git_ops.py
+YOU » Extract the hidden subprocess timeout helper into a shared function and apply SEARCH/REPLACE blocks.
+```
+If the model responds with `<<<<<<< SEARCH` / `=======` / `>>>>>>> REPLACE` blocks, they are applied automatically (or manually anytime with `/apply`), verified, and committed.
+
+### 3. Safe Git Checkpoint & Instant Rollback
+```text
+YOU » /diff                 # Inspect colorized unified diff & stats
+YOU » /commit "add feature" # Manual checkpoint
+YOU » /undo                 # Non-destructive revert via git revert --no-edit HEAD
+```
+
+### 4. Save & Resume Long Tasks
+```text
+YOU » /save refactor-auth
+YOU » /sessions
+YOU » /load refactor-auth
+```
+
+### 5. Hybrid Local + Cloud Workflow
+```text
+YOU » /model anthropic/claude-sonnet-4-5   # Use cloud model for tough architecture review
+YOU » /auto                                # Return to local Ollama auto-routing
+```
+
+### 6. One-Shot CI / Scripting Mode
+```powershell
+agent --cwd C:\projects\my-app --no-autocommit "Summarize the architecture of this repo"
+```
 
 ---
 
@@ -333,13 +386,41 @@ When running with tool-capable local models, the agent can invoke **11 built-in 
 ```mermaid
 flowchart LR
     CLI["agent.py / agent.bat / ai.bat"] --> Agent["localagent/agent.py\n(CLI & REPL Orchestrator)"]
-    Agent --> UI["localagent/ui.py\n(Rich + prompt_toolkit)"]
+    Agent --> UI["localagent/ui.py\n(Crimson Rich + prompt_toolkit)"]
     Agent --> LLM["localagent/llm.py\n(Ollama + Lazy LiteLLM)"]
     Agent --> Tools["localagent/tools.py\n(11 Safe Tools)"]
     Agent --> Config["localagent/config.py\n(Settings & 5 Themes)"]
     Tools --> RepoMap["localagent/repomap.py\n(Tree-Sitter + AST)"]
     Tools --> Git["localagent/git_ops.py\n(Diff, Commit, Undo)"]
     Agent --> Memory["localagent/memory.py\n(Lessons & Sessions)"]
+```
+
+### Agent Turn Execution Flow
+
+```mermaid
+sequenceDiagram
+    participant U as User (prompt_toolkit)
+    participant A as LocalAgentApp
+    participant L as LLM (Ollama / LiteLLM)
+    participant T as AgentToolbox
+    participant G as Git & Memory
+
+    U->>A: Prompt (with optional @file)
+    A->>A: Attach @file + build AST Repo Map + lessons
+    A->>A: Auto-route (primary vs coder model)
+    loop Up to max_agent_steps (default 16)
+        A->>L: Messages + 11 tool definitions
+        alt Tool call returned
+            L-->>A: tool_calls[]
+            A->>A: SHA-1 duplicate call guard
+            A->>T: Execute tool (sandboxed inside workspace)
+            T->>G: py_compile check + record lessons + auto-commit
+            T-->>A: Tool result (rendered in Crimson tool card)
+        else Final answer
+            L-->>A: Streamed Markdown response
+            A-->>U: Render Crimson response card (time + ~tokens)
+        end
+    end
 ```
 
 ```text

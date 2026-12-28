@@ -16,7 +16,48 @@ from rich.panel import Panel
 from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
+from rich.theme import Theme as RichTheme
 from rich.tree import Tree
+
+try:
+    from pygments.style import Style as PygmentsStyle
+    from pygments.token import (
+        Comment,
+        Generic,
+        Keyword,
+        Name,
+        Number,
+        Operator,
+        Punctuation,
+        String,
+        Token,
+    )
+
+    class CrimsonSyntaxStyle(PygmentsStyle):
+        background_color = "#1A090C"
+        default_style = "#E4E4E7"
+        styles = {
+            Token: "#E4E4E7",
+            Comment: "italic #71717A",
+            Keyword: "bold #EF4444",
+            Keyword.Constant: "#FB7185",
+            Keyword.Type: "#FDA4AF",
+            Name: "#F4F4F5",
+            Name.Function: "bold #FDA4AF",
+            Name.Class: "bold #FB7185",
+            Name.Decorator: "#F87171",
+            Name.Builtin: "#FCA5A5",
+            String: "#FECACA",
+            Number: "#FDA4AF",
+            Operator: "#FB7185",
+            Punctuation: "#A1A1AA",
+            Generic.Deleted: "#F87171",
+            Generic.Inserted: "#86EFAC",
+            Generic.Heading: "bold #EF4444",
+            Generic.Subheading: "#FB7185",
+        }
+except Exception:
+    CrimsonSyntaxStyle = None  # type: ignore
 
 from . import APP_NAME, DISPLAY_VERSION, VERSION_LABEL
 from .config import (
@@ -179,6 +220,25 @@ class AgentCompleter(Completer):
                     yield Completion(rel, start_position=-len(frag), display_meta="attach file")
 
 
+def _build_rich_theme(t: Theme) -> RichTheme:
+    return RichTheme({
+        "markdown.h1": f"bold {t.primary}",
+        "markdown.h2": f"bold {t.secondary}",
+        "markdown.h3": f"bold {t.accent}",
+        "markdown.h4": f"bold {t.text}",
+        "markdown.code": f"{t.accent} on {t.code_bg}",
+        "markdown.code_block": f"{t.text} on {t.code_bg}",
+        "markdown.item.bullet": t.primary,
+        "markdown.item.number": f"bold {t.secondary}",
+        "markdown.link": f"underline {t.secondary}",
+        "markdown.link_url": f"dim {t.muted}",
+        "markdown.strong": f"bold {t.text}",
+        "markdown.em": f"italic {t.secondary}",
+        "markdown.block_quote": f"italic {t.muted}",
+        "markdown.hr": t.border_soft,
+    })
+
+
 class AgentUI:
     """High-polish terminal UI controller powered by Rich & prompt_toolkit."""
 
@@ -188,12 +248,27 @@ class AgentUI:
         console: Console | None = None,
     ) -> None:
         self.theme: Theme = get_theme(theme_name)
-        self.console: Console = console or Console(soft_wrap=False, highlight=False)
+        rich_theme = _build_rich_theme(self.theme)
+        self.console: Console = console or Console(soft_wrap=False, highlight=False, theme=rich_theme)
+        if console is not None:
+            try:
+                self.console.push_theme(rich_theme)
+            except Exception:
+                pass
         self._prompt_session: Any = None
         self._current_step_tag: str = ""
 
+    def _code_theme(self) -> Any:
+        if self.theme.name == "crimson" and CrimsonSyntaxStyle is not None:
+            return CrimsonSyntaxStyle
+        return "native"
+
     def set_theme(self, theme_name: str) -> Theme:
         self.theme = get_theme(theme_name)
+        try:
+            self.console.push_theme(_build_rich_theme(self.theme))
+        except Exception:
+            pass
         self._prompt_session = None  # force toolbar restyle on next prompt
         return self.theme
 
@@ -430,7 +505,7 @@ class AgentUI:
         meta_parts.append(now_clock())
         sub = Text(" · ".join(meta_parts), style=f"dim {t.muted}")
 
-        rendered = Markdown(content.strip() or "(empty response)", code_theme="monokai")
+        rendered = Markdown(content.strip() or "(empty response)", code_theme=self._code_theme())
         self.console.print()
         self.console.print(
             Panel(
@@ -458,7 +533,15 @@ class AgentUI:
         if stat_text.strip():
             parts.append(Text(stat_text.strip(), style=t.muted))
         if diff_text.strip():
-            parts.append(Syntax(diff_text.strip(), "diff", theme="monokai", line_numbers=False, word_wrap=True))
+            parts.append(
+                Syntax(
+                    diff_text.strip(),
+                    "diff",
+                    theme=self._code_theme(),
+                    line_numbers=False,
+                    word_wrap=True,
+                )
+            )
         self.console.print()
         self.console.print(
             Panel(
@@ -594,7 +677,7 @@ class _StreamCard:
         hdr.append(" // ", style=t.border)
         hdr.append(self.model_name, style=f"bold {t.accent if is_cloud_model(self.model_name) else t.secondary}")
         sub = Text(f"● streaming · {elapsed:.1f}s · ~{est_tok} tok", style=f"dim {t.muted}")
-        body = Markdown(self.buffer.strip() or "▌", code_theme="monokai")
+        body = Markdown(self.buffer.strip() or "▌", code_theme=self.ui._code_theme())
         return Panel(
             body,
             title=hdr,
@@ -635,7 +718,7 @@ class _StreamCard:
             sub = Text(f"{elapsed:.1f}s · ~{est_tok} tok · {now_clock()}", style=f"dim {t.muted}")
             self._live.update(
                 Panel(
-                    Markdown(self.buffer.strip() or "(empty)", code_theme="monokai"),
+                    Markdown(self.buffer.strip() or "(empty)", code_theme=self.ui._code_theme()),
                     title=hdr,
                     title_align="left",
                     subtitle=sub,
